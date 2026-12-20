@@ -1,0 +1,69 @@
+# Databricks Asset Bundle — the pipeline as code (optional, used later for CI/CD).
+# Deploy from your laptop with the Databricks CLI:  databricks bundle deploy -t dev
+# Then run it:                                       databricks bundle run receivables_pipeline -t dev
+# Each task runs on serverless compute (no cluster config needed).
+
+bundle:
+  name: bri-receivables-lakehouse
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for this environment
+    default: bri_dev
+
+resources:
+  jobs:
+    receivables_pipeline:
+      name: receivables-pipeline-${bundle.target}
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+      tasks:
+        - task_key: setup
+          notebook_task: { notebook_path: ./src/00_setup.py }
+
+        # ---------- Bronze (independent of each other -> run in parallel) ----------
+        - task_key: bronze_payments
+          depends_on: [{ task_key: setup }]
+          notebook_task: { notebook_path: ./src/bronze/payments.py }
+        - task_key: bronze_invoices
+          depends_on: [{ task_key: setup }]
+          notebook_task: { notebook_path: ./src/bronze/invoices.py }
+        - task_key: bronze_invoice_changes
+          depends_on: [{ task_key: setup }]
+          notebook_task: { notebook_path: ./src/bronze/invoice_changes.py }
+        - task_key: bronze_ach_addenda
+          depends_on: [{ task_key: setup }]
+          notebook_task: { notebook_path: ./src/bronze/ach_addenda.py }
+        - task_key: bronze_edi820
+          depends_on: [{ task_key: setup }]
+          notebook_task: { notebook_path: ./src/bronze/edi820.py }
+
+        # ---------- Silver (order matters) ----------
+        - task_key: silver_payments
+          depends_on: [{ task_key: bronze_payments }]
+          notebook_task: { notebook_path: ./src/silver/payments.py }
+        - task_key: silver_invoices
+          depends_on: [{ task_key: bronze_invoices }]
+          notebook_task: { notebook_path: ./src/silver/invoices.py }
+        - task_key: silver_invoice_changes
+          depends_on: [{ task_key: silver_invoices }, { task_key: bronze_invoice_changes }]
+          notebook_task: { notebook_path: ./src/silver/invoice_changes.py }
+        - task_key: silver_remittance_ach
+          depends_on: [{ task_key: silver_payments }, { task_key: bronze_ach_addenda }]
+          notebook_task: { notebook_path: ./src/silver/remittance_ach.py }
+        - task_key: silver_remittance_edi820
+          depends_on: [{ task_key: silver_remittance_ach }, { task_key: bronze_edi820 }]
+          notebook_task: { notebook_path: ./src/silver/remittance_edi820.py }
+
+        # ---------- Checks ----------
+        - task_key: validate_counts
+          depends_on: [{ task_key: silver_invoice_changes }, { task_key: silver_remittance_edi820 }]
+          notebook_task: { notebook_path: ./src/checks/validate_counts.py }
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      catalog: bri_dev
