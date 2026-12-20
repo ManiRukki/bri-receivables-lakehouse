@@ -14,7 +14,7 @@ from pyspark.sql import functions as F, Window
 
 # Parameters (widgets). A Job can pass different values; defaults are for dev.
 dbutils.widgets.text("catalog", "bri_dev")
-dbutils.widgets.text("landing_root", "")      # empty = use the Volume below
+dbutils.widgets.text("landing_root", "s3://bri-payments/landing")      # empty = use the Volume below
 dbutils.widgets.text("checkpoint_root", "")   # empty = use the Volume below
 
 CATALOG = dbutils.widgets.get("catalog")
