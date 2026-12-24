@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # gold/cash_application — match payments to invoices
 # MAGIC Inputs : `silver.payments`, `silver.remittance_lines`, `silver.invoices`
@@ -126,7 +130,8 @@ payment_outcomes = (pay.select("client_id", "payment_id", "channel", "amount", "
 # 6. Save with MERGE (never a blind overwrite) — merge_gold lives in common/gold_utils
 merge_gold(cash_applications, "cash_applications",
            ["remit_source", "payment_id", "line_seq"],
-           ["invoice_no", "applied_amount", "unapplied_amount", "line_result"])
+           ["invoice_no", "paid_amount", "applied_amount", "unapplied_amount",
+            "discount_taken", "adjustment_amount", "adjustment_reason", "line_result"])
 merge_gold(payment_outcomes, "payment_outcomes",
            ["payment_id"],
            ["applied_total", "unapplied_total", "result"])

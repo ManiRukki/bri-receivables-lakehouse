@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # gold/invoice_status_and_summary — what's paid, what's open, and does the money add up?
 # MAGIC Inputs : `silver.invoices`, `silver.payments`, `gold.cash_applications`, `gold.payment_outcomes`
