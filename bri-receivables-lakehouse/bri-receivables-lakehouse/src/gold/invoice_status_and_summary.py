@@ -101,6 +101,12 @@ merge_gold(summary, "client_daily_summary", ["client_id", "value_date", "currenc
 # COMMAND ----------
 
 # 5. RECONCILIATION GATE — at a bank, if money doesn't add up, stop and alert
+from decimal import Decimal
+
+def total(df, col):
+    """Exact sum of a money column (Decimal, never float). Empty table → 0."""
+    return df.agg(F.sum(col)).first()[0] or Decimal("0")
+
 checks = {
     # every clean payment appears exactly once in Gold
     "payments silver vs gold":
@@ -110,16 +116,15 @@ checks = {
         outc.filter("amount <> applied_total + unapplied_total").count(),
     # applied cash in lines = applied cash on payments
     "lines vs payments applied":
-        float(apps.agg(F.sum("applied_amount")).first()[0] or 0)
-        - float(outc.agg(F.sum("applied_total")).first()[0] or 0),
+        total(apps, "applied_amount") - total(outc, "applied_total"),
     # no invoice is paid more than its amount
     "invoice overpaid":
         status.filter("paid_amount + discount_amount > invoice_amount").count(),
     # daily summary total = payment outcomes total
     "summary vs payments":
-        float(summary.agg(F.sum("cash_received")).first()[0] or 0)
-        - float(outc.agg(F.sum("amount")).first()[0] or 0),
+        total(summary, "cash_received") - total(outc, "amount"),
 }
+
 for name, diff in checks.items():
     print(f"{'✅' if diff == 0 else '❌'} {name}: {diff}")
 
