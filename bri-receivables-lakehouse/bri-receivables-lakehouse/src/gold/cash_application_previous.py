@@ -25,6 +25,10 @@
 
 # COMMAND ----------
 
+# MAGIC %run ../common/gold_utils
+
+# COMMAND ----------
+
 SHORT_PAY_TOLERANCE = 0.10      # shortfall up to 10% of the invoice = deduction (exception)
 
 pay = spark.table(f"{CATALOG}.silver.payments")
@@ -85,7 +89,10 @@ lines = (lines
 cash_applications = lines.select(
     "client_id", "payment_id", "remit_source", "line_seq",
     F.col("invoice_ref").alias("invoice_no"), "paid_amount", "applied_amount",
-    "unapplied_amount", F.coalesce("discount_amount", F.lit(0)).cast("decimal(18,2)").alias("discount_taken"),
+    "unapplied_amount",
+    # a discount only counts when it was allowed; a late discount is still owed
+    F.when(F.col("line_result") == "MATCHED_DISCOUNT", F.coalesce("discount_amount", F.lit(0)))
+     .otherwise(F.lit(0)).cast("decimal(18,2)").alias("discount_taken"),
     "adjustment_amount", "adjustment_reason", "line_result",
     F.current_timestamp().alias("_gold_ts"))
 
@@ -120,28 +127,11 @@ payment_outcomes = (pay.select("client_id", "payment_id", "channel", "amount", "
 
 # COMMAND ----------
 
-# 6. Save with MERGE (never a blind overwrite):
-#    insert new, update changed, delete rows that no longer exist in the recomputed result
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.gold")
-
-def merge_gold(df, table, keys, compare_cols):
-    full = f"{CATALOG}.gold.{table}"
-    if not spark.catalog.tableExists(full):
-        df.limit(0).write.saveAsTable(full)
-    df.createOrReplaceTempView("src_gold")
-    on = " AND ".join(f"t.{k} <=> s.{k}" for k in keys)
-    changed = " OR ".join(f"NOT (t.{c} <=> s.{c})" for c in compare_cols)
-    spark.sql(f"""
-      MERGE INTO {full} AS t USING src_gold AS s ON {on}
-      WHEN MATCHED AND ({changed}) THEN UPDATE SET *
-      WHEN NOT MATCHED THEN INSERT *
-      WHEN NOT MATCHED BY SOURCE THEN DELETE
-    """)
-    print(f"{full}: {spark.table(full).count()} rows")
-
+# 6. Save with MERGE (never a blind overwrite) — merge_gold lives in common/gold_utils
 merge_gold(cash_applications, "cash_applications",
            ["remit_source", "payment_id", "line_seq"],
-           ["invoice_no", "applied_amount", "unapplied_amount", "line_result"])
+           ["invoice_no", "paid_amount", "applied_amount", "unapplied_amount",
+            "discount_taken", "adjustment_amount", "adjustment_reason", "line_result"])
 merge_gold(payment_outcomes, "payment_outcomes",
            ["payment_id"],
            ["applied_total", "unapplied_total", "result"])

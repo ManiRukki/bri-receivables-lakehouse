@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # gold/cash_application — match payments to invoices
 # MAGIC Inputs : `silver.payments`, `silver.remittance_lines`, `silver.invoices`
@@ -110,7 +114,8 @@ per_payment = (cash_applications
          F.count("*").alias("invoice_lines"),
          F.min(F.struct("prio", "line_result")).getField("line_result").alias("worst_line")))
 
-payment_outcomes = (pay.select("client_id", "payment_id", "channel", "amount", "currency", "value_date")
+payment_outcomes = (pay.select("client_id", "payment_id", "channel", "amount", "currency", "value_date",
+                                 "payer_name", "payer_account", "channel_ref")      # sensitive → masked in gov
     .join(per_payment, ["client_id", "payment_id"], "left")
     .withColumn("applied_total", F.coalesce("applied_total", F.lit(0)).cast("decimal(18,2)"))
     .withColumn("unapplied_total", (F.col("amount") - F.col("applied_total")).cast("decimal(18,2)"))
@@ -124,11 +129,7 @@ payment_outcomes = (pay.select("client_id", "payment_id", "channel", "amount", "
 # COMMAND ----------
 
 # 6. Save with MERGE (never a blind overwrite) — merge_gold lives in common/gold_utils
-merge_gold(cash_applications, "cash_applications",
-           ["remit_source", "payment_id", "line_seq"],
-           ["invoice_no", "applied_amount", "unapplied_amount", "line_result"])
-merge_gold(payment_outcomes, "payment_outcomes",
-           ["payment_id"],
-           ["applied_total", "unapplied_total", "result"])
+merge_gold(cash_applications, "cash_applications", ["remit_source", "payment_id", "line_seq"])
+merge_gold(payment_outcomes,  "payment_outcomes",  ["payment_id"])
 
 display(spark.table(f"{CATALOG}.gold.payment_outcomes").groupBy("result").count().orderBy(F.desc("count")))
